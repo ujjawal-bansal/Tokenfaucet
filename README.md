@@ -1,62 +1,37 @@
 # TokenFaucet
 
-Free token distribution with a Soroban-enforced 24-hour cooldown. The admin deploys a custom Stellar Asset Contract token, funds the faucet contract, and anyone with a Freighter wallet can claim their daily drip. The contract tracks the last-claimed ledger for each address and rejects early claims.
+A Stellar Testnet faucet built with Rust, Soroban and React. A wallet can claim again after **17,280 ledgers**. At five seconds per ledger that is about 24 hours. The contract checks the ledger sequence, so the countdown is an estimate.
 
-## Live Links
+[Frontend](https://tokenfaucet.vercel.app) · [Faucet contract](https://stellar.expert/explorer/testnet/contract/CCD2K3I3NSQ25QRFXISDEWAIQM4LJUIRQXAFFVSMJWATRI7T6KCPCUJ2) · [Token contract](https://stellar.expert/explorer/testnet/contract/CD42T52V7UI2WZOGIH4LHNTX3YA642RJU4E43IXQYNH2UUAQ6SC2JZ2X)
 
-| | |
-|---|---|
-| **Frontend** | `https://tokenfaucet.vercel.app` |
-| **Contract** | `https://stellar.expert/explorer/testnet/contract/CCD2K3I3NSQ25QRFXISDEWAIQM4LJUIRQXAFFVSMJWATRI7T6KCPCUJ2` |
-| **Token** | `https://stellar.expert/explorer/testnet/contract/CD42T52V7UI2WZOGIH4LHNTX3YA642RJU4E43IXQYNH2UUAQ6SC2JZ2X` |
+## Run the frontend
 
-## How It Works
-
-1. Admin deploys a custom SAC token (e.g. DRIP) and mints supply
-2. Admin transfers tokens to the faucet contract
-3. Admin calls `initialize()` with token address and drip amount
-4. Any wallet calls `claim()` — receives tokens, ledger recorded
-5. `cooldown_remaining()` returns ledgers until next claim
-6. Attempting `claim()` before cooldown errors on-chain
-
-## Why This Project Matters
-
-This project turns a familiar real-world workflow into a verifiable on-chain primitive on Stellar: transparent state transitions, user-authenticated actions, and deterministic outcomes.
-
-## Architecture
-
-- **Smart Contract Layer**: Soroban contract enforces business rules, authorization, and state transitions.
-- **Client Layer**: React + Vite frontend handles wallet UX, transaction composition, and real-time status views.
-- **Wallet/Auth Layer**: Freighter signs every state-changing action so operations are attributable and non-repudiable.
-- **Infra Layer**: Stellar Testnet + Soroban RPC for execution; Vercel for frontend hosting.
-## Contract Functions
-
-```rust
-initialize(admin, token, token_name, drip_amount: i128)
-set_drip(admin, new_amount: i128)
-claim(claimer)                              // 24h cooldown enforced on-chain
-get_config() -> FaucetConfig
-get_claim_record(claimer) -> Option<ClaimRecord>
-cooldown_remaining(claimer) -> u32          // 0 = ready to claim
-faucet_balance() -> i128
-```
-
-## Stack
-
-| Layer | Tech |
-|---|---|
-| Contract | Rust + Soroban SDK v22 |
-| Network | Stellar Testnet |
-| Frontend | React 18 + Vite |
-| Wallet | Freighter API 6.0.1 |
-| Stellar SDK | 14.6.1 |
-| Hosting | Vercel |
-
-## Run Locally
+Use Node.js, npm and a Freighter wallet configured for Testnet. From the repository root, install the frontend dependencies.
 
 ```bash
-chmod +x scripts/deploy.sh && ./scripts/deploy.sh
-cd frontend && npm install && npm run dev
+cd frontend
+npm install
 ```
 
+Create `frontend/.env.local` with the public IDs of a funded, initialized deployment. These are the Testnet IDs linked above. Replace both if the deployment is no longer available.
 
+```dotenv
+VITE_CONTRACT_ID=CCD2K3I3NSQ25QRFXISDEWAIQM4LJUIRQXAFFVSMJWATRI7T6KCPCUJ2
+VITE_TOKEN_ID=CD42T52V7UI2WZOGIH4LHNTX3YA642RJU4E43IXQYNH2UUAQ6SC2JZ2X
+```
+
+Run `npm run dev` in `frontend/`. [The Stellar client](frontend/src/lib/stellar.js) defaults to Testnet and accepts `VITE_NETWORK_PASSPHRASE` and `VITE_SOROBAN_RPC_URL` overrides. Restart Vite after changes. Use `npm run build` to produce the frontend bundle.
+
+## How a claim works
+
+1. An administrator calls `initialize(admin, token, token_name, drip_amount)` once and ensures the faucet holds enough tokens. Amounts are in token base units. The administrator can change the amount with `set_drip(admin, new_amount)`.
+2. Freighter signs a claim for the connected address. [The contract](contract/src/lib.rs) checks the caller's authorization and the ledger gap since the last successful claim.
+3. A successful transfer updates the address's claim record and the faucet totals. `cooldown_remaining(claimer)` returns a ledger count. Zero means the cooldown has elapsed, even if the faucet lacks funds.
+
+Use `get_config()`, `get_claim_record(claimer)` and `faucet_balance()` to inspect state.
+
+## Deploying a separate test instance
+
+Review [scripts/deploy.sh](scripts/deploy.sh) before running it from the repository root. It uses the Stellar CLI, Rust/Cargo with the `wasm32-unknown-unknown` target and `grep -P`. It creates or reuses CLI identities, submits Testnet transactions and writes `frontend/.env`. Check for conflicting values in `.env.local`. Verify the faucet balance and claim record separately because the script tolerates some failed commands.
+
+The [deployment workflow](.github/workflows/deploy.yml) listens for pushes to `main`. The repository's default branch is `master`.
